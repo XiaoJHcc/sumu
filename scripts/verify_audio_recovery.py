@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: sumu Authors
 # SPDX-License-Identifier: AGPL-3.0
 #
-# WASAPI 音频端点恢复（player_audio.cpp）：真实初始化 + 真实重建 + pause / seek / 关闭重开。
+# WASAPI 音频（player_audio.cpp）：真实初始化 + 真实重建 + 音量曲线 + pause / seek / 关闭重开。
 #     .venv\Scripts\python.exe scripts\verify_audio_recovery.py
 #     .venv\Scripts\python.exe scripts\verify_audio_recovery.py --dry-run   (只造素材 + 校验判据，不 import sumu_core)
 #
@@ -157,6 +157,25 @@ def case_play(player, run):
           f"(invalidations=0 device_changes=0)", flush=True)
 
 
+def case_volume_curve(player, run):
+    """音量滑条保存归一化位置，最终 PCM 使用平方增益。"""
+    player.set_volume(1.0)
+    run.run(SETTLE_S)
+    full_peak = audio_stats(player)["last_peak"]
+    assert full_peak > 1e-4, audio_stats(player)
+
+    player.set_volume(0.5)
+    run.run(SETTLE_S)
+    half_peak = audio_stats(player)["last_peak"]
+    ratio = half_peak / full_peak
+    assert 0.20 <= ratio <= 0.30, (full_peak, half_peak, ratio)
+    print(f"PASS: 50% volume applies square-law gain "
+          f"(peak {full_peak:.4f}->{half_peak:.4f}, ratio={ratio:.3f})", flush=True)
+
+    player.set_volume(1.0)
+    run.run(SETTLE_S)
+
+
 def case_rebuild(player, run):
     """显式重建：真实 teardown + 真实 re-open 同一默认端点，输出随即恢复，视频不受影响。"""
     st0 = audio_stats(player)
@@ -270,6 +289,7 @@ def main():
             run = Run(player)
             case_open(player, run, video)
             case_play(player, run)
+            case_volume_curve(player, run)
             case_rebuild(player, run)
             case_pause(player, run)
             case_seek(player, run)

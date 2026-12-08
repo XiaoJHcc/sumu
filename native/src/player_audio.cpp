@@ -395,9 +395,9 @@ void Player::audio_loop(){
         }
         if (got > 0) {
             // Gain applied as late as possible so volume/mute takes effect within one device wake.
-            float gain = muted_.load(std::memory_order_relaxed)
-                ? 0.0f
-                : std::clamp(volume_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+            const float volume = std::clamp(volume_.load(std::memory_order_relaxed), 0.0f, 1.0f);
+            // Square-law gain gives the normalized slider a more useful low-volume range.
+            float gain = muted_.load(std::memory_order_relaxed) ? 0.0f : volume * volume;
             size_t nsamples = static_cast<size_t>(got) * static_cast<size_t>(ep.out_channels);
             float peak = 0.0f;
             switch (ep.out_fmt) {
