@@ -223,32 +223,19 @@ void Player::create_shader_pipeline(){
     check_hr(device_->CreateBuffer(&cbd, nullptr, &slice_cb_), "CreateBuffer(slice_cb_)");
 }
 
-// ---- ImGui overlay (M2: real thread split -- main-thread NewFrame/build/Render/Clone,
+// ---- ImGui overlay (M2: main-thread NewFrame/build/Render/texture-update/Clone,
 // present-thread RenderDrawData-only; see ui_tick()/ui_render_drawdata() below) ---------
 //
 // init/shutdown still run on the constructor/close() thread (no present thread running
-// yet at ui_init(), already joined at ui_shutdown()).
+// yet at ui_init(), already joined at ui_shutdown()). The prewarm CreateDeviceObjects()
+// below also runs before the present thread starts, so later ImGui_ImplDX11_NewFrame()
+// calls do not touch D3D11.
 //
-// Backend/context-touch audit for the main-thread-NewFrame vs. present-thread-
-// RenderDrawData concurrency question (done by reading this vendored ImGui 1.92.8 tree,
-// not assumed): ImGui_ImplDX11_NewFrame() (backends/imgui_impl_dx11.cpp) only calls
-// ImGui_ImplDX11_CreateDeviceObjects() if `!bd->pVertexShader` -- since that prewarm call
-// right below already created it here in ui_init() (present thread not started yet, no
-// contention for THIS one-time call), ImGui_ImplDX11_NewFrame() on the main thread in
-// ui_tick() is a pure no-op w.r.t. the D3D11 device/context every frame after that.
-// ImGui_ImplWin32_NewFrame() only touches Win32/IO state, never D3D11. ImGui::NewFrame()/
-// ImGui::Render()/CloneOutput() are pure CPU-side ImGui-internal state (including the font
-// atlas's lazy CPU-side (re)build via UpdateTexturesNewFrame -> ImFontAtlasUpdateNewFrame,
-// which only sets an ImTextureData's status to WantCreate/WantUpdates -- it does not touch
-// ID3D11Device/Context). The ONLY ImGui call in this whole vendored tree that issues D3D11
-// device/context calls -- including the actual font-texture upload that WantCreate defers
-// to -- is ImGui_ImplDX11_RenderDrawData() (confirmed by reading its body: it maps/unmaps
-// the vertex/index buffers, iterates draw_data->Textures calling
-// ImGui_ImplDX11_UpdateTexture() for any non-OK status, and issues the Draw calls), and
-// that call is made ONLY from ui_render_drawdata() on the present thread, inside
-// d3d_mutex_, in both M1 and M2. So there is no cross-thread D3D11 context race between
-// the main thread's ui_tick() and the present thread's ui_render_drawdata() -- confirmed
-// from source, not assumed from the ImGui docs' general multi-threading caveat.
+// ImGui 1.92's dynamic font atlas mutates ImTextureData during NewFrame/build/Render.
+// ui_tick() therefore completes all backend texture requests on that same context-owning
+// thread after Render(), inside d3d_mutex_, and only then publishes cloned draw lists.
+// Both main and popup RenderDrawData calls set Textures=nullptr: the present thread reads
+// stable TexIDs and never mutates the shared atlas request list concurrently with UI build.
 void Player::ui_init(){
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -381,9 +368,7 @@ void Player::ui_render_drawdata(){
     dd.DisplayPos = ui_active_->display_pos;
     dd.DisplaySize = ui_active_->display_size;
     dd.FramebufferScale = ui_active_->framebuffer_scale;
-    dd.Textures = &ImGui::GetPlatformIO().Textures; // font-texture WantCreate/WantUpdates
-                                                      // list lives on the (single, shared)
-                                                      // ImGuiContext, not per-snapshot.
+    dd.Textures = nullptr; // ui_tick() uploads on the context-owning thread before publishing.
     dd.CmdLists.swap(ui_active_->cmd_lists); // O(1) borrow, no per-frame allocation
     ImGui_ImplDX11_RenderDrawData(&dd);
     dd.CmdLists.swap(ui_active_->cmd_lists); // give ownership back to the snapshot

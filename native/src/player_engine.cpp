@@ -575,8 +575,8 @@ int64_t Player::scrub_bucket_for_frame(int64_t frame_num) const{
 }
 
 // M4: scrub thumbnail SRV for a given content frame number. Called ONLY from
-// build_bottom_bar() on the MAIN thread inside ui_tick() (which never touches d3d_mutex_, see
-// ui_tick()) -- this must never block or do GPU work, so it only reads the ready cache and
+// build_bottom_bar() on the MAIN thread inside ui_tick(). This function itself never touches
+// d3d_mutex_: it must not block or do GPU work, so it only reads the ready cache and
 // posts the hovered bucket to scrub_thread_. Anti-flicker: on an exact miss it returns the
 // NEAREST already-decoded thumbnail (not nullptr) so a moving hover never blanks between
 // buckets; nullptr only when the cache is still completely empty. The returned raw SRV stays

@@ -646,7 +646,7 @@ void Player::close(){
                       // open_session() was never called (every member it touches is still
                       // at its default-empty/null state).
 
-    // Present thread (the only ImGui-touching thread) has now joined -- safe to tear down
+    // The present thread has joined, so no snapshot is still being rendered; safe to tear down
     // ImGui's device objects/context before DestroyWindow below.
     // Popup windows first: their snapshots are freed through ImGui's allocator (so before
     // ui_shutdown) and their swapchains belong to the joined present thread.
@@ -1084,12 +1084,11 @@ void Player::set_fps_div(int v){
     }
 }
 
-// ---- UI (M2): main thread only -- NewFrame/build/Render/CloneOutput, publish snapshot ---
+// ---- UI (M2): main thread -- NewFrame/build/Render/update textures/Clone/publish --------
 //
-// Called once per Python-driven tick (pybind's ui_tick()). Never touches d3d_mutex_ (see
-// the context-touch audit above ui_init(), private section below -- nothing here issues
-// D3D11 calls except the CPU-side font-atlas bookkeeping inside ImGui::NewFrame(), which is
-// backend-agnostic). Defined here in the public section (pybind must bind it directly);
+// Called once per Python-driven tick (pybind's ui_tick()). Font texture uploads are the only
+// D3D11 work here and run after Render() under d3d_mutex_; all other ImGui frame construction
+// is CPU-side. Defined here in the public section (pybind must bind it directly);
 // ui_init()/ui_shutdown()/ui_render_drawdata() stay private since only this class's own
 // methods call them.
 void Player::ui_tick(){
@@ -1123,6 +1122,16 @@ void Player::ui_tick(){
     ImGui::Render();
 
     ImDrawData* dd = ImGui::GetDrawData();
+    // ImGui 1.92's dynamic font atlas mutates ImTextureData while text is built. Finish every
+    // request here, on the context-owning thread, before publishing draw commands that read the
+    // resulting TexIDs. RenderDrawData receives Textures=nullptr so the present thread never
+    // races these writes by acknowledging an update while NewFrame/build_ui() is adding glyphs.
+    {
+        std::lock_guard<std::mutex> d3d_lock(d3d_mutex_);
+        for (ImTextureData* tex : *dd->Textures)
+            if (tex->Status != ImTextureStatus_OK)
+                ImGui_ImplDX11_UpdateTexture(tex);
+    }
     // ---- popup layer routing ---------------------------------------------------------------
     // The page view (WebView2) is a real child HWND, so it composites above everything ImGui
     // draws into the main swapchain: an address-bar dropdown, a tooltip, the settings panel or an
@@ -1145,9 +1154,8 @@ void Player::ui_tick(){
     snap->display_pos = dd->DisplayPos;
     snap->display_size = dd->DisplaySize;
     snap->framebuffer_scale = dd->FramebufferScale;
-    snap->cmd_lists.resize(dd->CmdLists.Size);
     for (int i = 0; i < dd->CmdLists.Size; ++i)
-        snap->cmd_lists[i] = dd->CmdLists[i]->CloneOutput();
+        snap->append(dd->CmdLists[i]);
 
     {
         std::lock_guard<std::mutex> lk(ui_mutex_);

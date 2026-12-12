@@ -62,7 +62,7 @@ def check(name, cond, detail=""):
 
 OUTDIR = os.path.join(ROOT, "native", "trace")
 SCALE = 1.5  # the shot harness runs at SUMU_UI_SCALE=1.5, same as shot_modals.py
-TEST_VIDEO = os.path.join(ROOT, "test_video.mp4")
+TEST_VIDEO = os.environ.get("SHOT_VIDEO", os.path.join(ROOT, "test_video.mp4"))
 
 DEMO_HTML = """<!doctype html>
 <html><head><meta charset="utf-8"><title>sumu</title></head>

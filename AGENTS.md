@@ -104,13 +104,14 @@ test_video*.mp4          本地测试素材 1080p30 / 4K60 HEVC / 2.1GB 长片�
 | `scripts\verify_url_open_cancel.py` | URL 打开取消链路：挂死服务器 + `cancel_open_url()`（AVIOInterruptCB 快速中断）+ 正常 URL 打开回归 |
 | `scripts\verify_partial_media.py` / `scripts\verify_app_partial.py` | 不完整媒体：截断 MP4/MKV 保持时钟、追加下载自动恢复、长缺损定帧/黑帧后续播、TS 推断时长边界，以及主界面 seek 失败提示与继续操作 |
 | `scripts\verify_decoder_logging.py` | 可恢复坏数据日志限频：首条/5s 汇总/会话收尾、长缺损续播，以及未分类错误和 Decoder 作用域外 FFmpeg 日志透传 |
+| `scripts\verify_font_texture_updates.py` | 动态字体图集：真实窗口连续加载 1600 个新字形，标题与时间区域逐像素保持一致；用 `SHOT_VIDEO` 指定空视频 |
 | `stress_reopen.py` / `stress_seek_ai.py` | 压测：反复 reopen 不同尺寸视频、seek 风暴与 AI 并发 |
 | `scripts\analyze_present.py` | 解析 present trace（PresentMon/ns），分冷启动/稳态窗口比 median/stddev/p99（I10 先量后改） |
 | `scripts\measure_trt_build.py` | 一次性：测 6 个 TRT 子引擎编译耗时 |
 
 ### 截图 UI 验证（`scripts/shot_*.py` + `calib_button_center.py`）
 
-打开裸 `sumu_core.Player` 窗口（或附着已运行窗口），注入合成 UI 快照后用 PIL ImageGrab 截 PNG 到 `native/trace/`，供肉眼检查布局——人工目检，非自动化断言：
+打开裸 `sumu_core.Player` 窗口（或附着已运行窗口），注入合成 UI 快照后用 PIL ImageGrab 截 PNG 到 `native/trace/`，供肉眼检查布局——人工目检，非自动化断言。截图验证用 `SHOT_VIDEO` 指定纯黑空视频，避免真实视频内容进入截图：
 
 | 脚本 | 用途 |
 |---|---|

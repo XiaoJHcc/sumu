@@ -1285,8 +1285,8 @@ private:
     // ---- M4: seekbar hover scrub-thumbnail preview -----------------------------------------
     // An INDEPENDENT decode path (own Decoder = own NVDEC session) inside this Player -- NOT a
     // second Player instance (see get_thumbnail()'s header for why). get_thumbnail() runs on the
-    // MAIN thread inside ui_tick()/build_bottom_bar() (which never touches d3d_mutex_, see
-    // ui_tick():867) -- it only reads scrub_cache_ under scrub_cache_mutex_ and posts the hovered
+    // MAIN thread inside ui_tick()/build_bottom_bar(). The function itself never touches
+    // d3d_mutex_: it only reads scrub_cache_ under scrub_cache_mutex_ and posts the hovered
     // bucket to scrub_thread_ via scrub_request_frame_ + scrub_cv_; it NEVER decodes or does GPU
     // work, so hovering can't perturb present pacing. scrub_thread_ does the slow seek WITHOUT
     // any Player lock (Decoder self-serializes its own d3d11va pool, exactly like decode_loop()),

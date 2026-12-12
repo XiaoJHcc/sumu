@@ -289,8 +289,10 @@ omnibox 弹窗同一个思路：
   `ImGui::Render()` 之后把这些窗口的 draw list（自身 + RootWindow 是它的子窗口）从当帧
   `ImDrawData` 中**摘出**并 `CloneOutput()` 成该层自己的 `UiDrawSnapshot`，其
   `display_pos/display_size` = 该窗口矩形（客户区坐标，取整到整像素），framebuffer scale 与主
-  快照相同。主题/字体/图标/DPI/字体纹理全部免费共用（纹理列表挂在唯一 context 的
-  `GetPlatformIO().Textures` 上）。主快照里不再有这部分几何，因此不会被画两次。
+  快照相同。主题/字体/图标/DPI/字体纹理全部免费共用。动态字体纹理请求由 `ui_tick()`
+  在 `Render()` 后、发布快照前统一完成；快照把动态字体引用解析成直接 TexID 并持有对应
+  SRV，主快照与弹出层的 `RenderDrawData` 均置 `Textures=nullptr`，呈现线程不访问可变的
+  字体纹理请求。主快照里不再有这部分几何，因此不会被画两次。
 - **渲染在 present 线程**（`d3d_mutex_` 内，紧跟主 `ui_render_drawdata()`、主 `Present(1,0)`
   之前）：只在新快照存在且内容（矩形 + 顶点/索引/绘制命令的 FNV-1a 指纹，hover 换色这种
   几何不变的变化也算）与屏上那帧不同、或窗口尚未显示时才渲染
@@ -348,7 +350,7 @@ tooltip；设置面板与它的 combo 列表、地址栏右键菜单同样按像
 
 | 锁 | 保护对象 | 持有者 |
 |---|---|---|
-| `d3d_mutex_` | 共享 `ID3D11Device`/`ID3D11DeviceContext` 及 CUDA-D3D11 interop 的**所有**跨线程访问 | decode 线程的 ring copy、present 线程的整个 `draw_and_present`、`push_ai_frame` 的 CUDA map/copy/unmap+ring copy、`seek()` 的 ring copy |
+| `d3d_mutex_` | 共享 `ID3D11Device`/`ID3D11DeviceContext` 及 CUDA-D3D11 interop 的**所有**跨线程访问 | decode 线程的 ring copy、present 线程的整个 `draw_and_present`、`push_ai_frame` 的 CUDA map/copy/unmap+ring copy、`seek()` 的 ring copy、`ui_tick()` 在 `Render()` 后的字体纹理上传 |
 | `decoder_mutex_` | `Decoder` 对象本身 **以及** 紧跟其后的"ring 写入 + tag 标记"整个序列 | decode 线程每次迭代（解码一帧+拷贝+打 tag 是原子操作）、`seek()`（seek 解码器+拷贝+打 tag 也是原子操作） |
 | `ready_mutex_` | `pt_tag_`/`ai_tag_` 两个 ready-map 数组 | decode 线程、present 线程、`push_ai_frame`、`seek()` |
 | `trace_mutex_` | present trace 的三个 vector（供并发调用 `present_stats()`/`dump_present_trace()`） | present 线程（写）、Python 侧查询（读） |

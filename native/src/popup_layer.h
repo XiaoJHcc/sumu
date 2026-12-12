@@ -57,6 +57,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 #include "imgui.h"
 
@@ -72,6 +73,10 @@
 // IM_DELETE on BgFgDrawLists (imgui.h:1988), the only other place in this vendored tree that
 // owns/frees a raw ImDrawList*.
 //
+// Dynamic font commands additionally keep an SRV reference and store its direct TexID. The
+// present thread therefore never dereferences ImGui's mutable ImTextureData, and an atlas
+// repack cannot invalidate a texture still referenced by a pending or active snapshot.
+//
 // A snapshot is used two ways: the whole frame (display_pos/display_size = the main window's
 // client area, the main swapchain's draw data) and one routed popup window (display_pos/
 // display_size = that window's rect, drawn into the popup's swapchain).
@@ -84,10 +89,17 @@ struct UiDrawSnapshot {
     ImVec2 framebuffer_scale{};
     uint64_t content_hash = 0; // routed popup frames only: vertices/indices/commands fingerprint
 
+    // Clone a finished list and resolve dynamic ImTextureRefs to stable D3D11 SRVs. Keeping
+    // those SRVs alive covers every pending/active snapshot independently of ImGui atlas repacks.
+    void append(const ImDrawList* draw_list);
+
     ~UiDrawSnapshot()
     {
         for (ImDrawList* dl : cmd_lists) IM_DELETE(dl);
     }
+
+private:
+    std::vector<Microsoft::WRL::ComPtr<ID3D11ShaderResourceView>> texture_refs_;
 };
 
 class PopupLayer {

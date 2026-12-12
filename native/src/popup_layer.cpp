@@ -72,6 +72,22 @@ uint64_t hash_draw_list(const ImDrawList* dl, uint64_t h)
 
 } // namespace
 
+void UiDrawSnapshot::append(const ImDrawList* draw_list)
+{
+    ImDrawList* copy = draw_list->CloneOutput();
+    cmd_lists.push_back(copy);
+    for (ImDrawCmd& cmd : copy->CmdBuffer) {
+        if (!cmd.TexRef._TexData) continue;
+        const ImTextureID id = cmd.GetTexID();
+        auto* srv = reinterpret_cast<ID3D11ShaderResourceView*>(id);
+        cmd.TexRef._TexData = nullptr;
+        cmd.TexRef._TexID = id;
+        const auto existing = std::find_if(texture_refs_.begin(), texture_refs_.end(),
+            [srv](const auto& ref) { return ref.Get() == srv; });
+        if (existing == texture_refs_.end()) texture_refs_.emplace_back(srv);
+    }
+}
+
 PopupLayer::PopupLayer() = default;
 
 PopupLayer::~PopupLayer()
@@ -148,7 +164,7 @@ void PopupLayer::route(ImDrawData* dd, const char* window_name)
         snap->total_vtx += dl->VtxBuffer.Size;
         snap->total_idx += dl->IdxBuffer.Size;
         snap->content_hash = hash_draw_list(dl, snap->content_hash);
-        snap->cmd_lists.push_back(dl->CloneOutput());
+        snap->append(dl);
         // The main frame no longer owns the routed geometry: keep its totals honest and drop the
         // list so the main swapchain never draws it a second time.
         dd->TotalVtxCount -= dl->VtxBuffer.Size;
@@ -399,7 +415,7 @@ void PopupLayer::render(ID3D11Device* device, ID3D11DeviceContext* context)
     dd.DisplayPos = active_->display_pos;
     dd.DisplaySize = active_->display_size;
     dd.FramebufferScale = active_->framebuffer_scale;
-    dd.Textures = &ImGui::GetPlatformIO().Textures; // shared context: font texture list
+    dd.Textures = nullptr; // Player::ui_tick() uploads shared font textures before publishing.
     dd.CmdLists.swap(active_->cmd_lists);           // O(1) borrow, no per-frame allocation
     ImGui_ImplDX11_RenderDrawData(&dd);
     dd.CmdLists.swap(active_->cmd_lists);           // give ownership back to the snapshot
